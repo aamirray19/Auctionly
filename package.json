@@ -1,0 +1,34 @@
+{
+  "name": "auctionly",
+  "version": "1.0.0",
+  "private": true,
+  "engines": { "node": ">=22.13.0" },
+  "scripts": {
+    "dev": "next dev --hostname 127.0.0.1",
+    "build": "next build",
+    "start": "next start",
+    "typecheck": "tsc --noEmit",
+    "test": "node --experimental-strip-types --test tests/*.test.ts",
+    "test:e2e": "playwright test"
+  },
+  "dependencies": {
+    "@fontsource-variable/manrope": "5",
+    "@fontsource-variable/space-grotesk": "5",
+    "@js-temporal/polyfill": "0.5",
+    "@supabase/supabase-js": "2",
+    "lucide-react": "0.577",
+    "next": "16",
+    "papaparse": "5",
+    "react": "19",
+    "react-dom": "19",
+    "zod": "4"
+  },
+  "devDependencies": {
+    "@playwright/test": "1",
+    "@types/node": "22",
+    "@types/papaparse": "5",
+    "@types/react": "19",
+    "@types/react-dom": "19",
+    "typescript": "5"
+  }
+}
