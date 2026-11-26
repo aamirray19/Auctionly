@@ -17,6 +17,20 @@ const remote: Actor = { id: randomUUID(), role: 'guest' };
 const viewer: Actor = { id: randomUUID(), role: 'guest' };
 const roomId = randomUUID();
 
+test('admin account creation and sign-in use passwords', () => {
+  const email = 'Admin@example.test';
+  const password = ' example-password ';
+  assert.deepEqual(command.parse({ kind: 'signUp', email, password }), {
+    kind: 'signUp',
+    email: 'admin@example.test',
+    password,
+  });
+  assert.equal(command.safeParse({ kind: 'signUp', email, password: 'short' }).success, false);
+  assert.equal(command.safeParse({ kind: 'signUp', email, password: 'é'.repeat(37) }).success, false);
+  assert.equal(command.safeParse({ kind: 'signIn', email, password }).success, true);
+  assert.equal(command.safeParse({ kind: 'sendCode', email }).success, false);
+});
+
 test('team requests require a code and accept the format shown to the admin', () => {
   const envelope = { kind: 'action', roomId, requestId: randomUUID() };
   const action = { type: 'requestTeam', teamId: randomUUID() };

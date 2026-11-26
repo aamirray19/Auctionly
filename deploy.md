@@ -1,6 +1,6 @@
 # Deploy Auctionly
 
-I recommend **Vercel + Supabase**. Netlify can host the same Next.js app with the same Supabase configuration. Choose one web host. Supabase handles admin email codes, auction data, and live updates. Create your first hosted room after deployment to test the production database and email delivery.
+I recommend **Vercel + Supabase**. Netlify can host the same Next.js app with the same Supabase configuration. Choose one web host. Supabase handles admin accounts, auction data, and live updates. Create your first hosted room after deployment to test admin sign-in and the production database.
 
 ## 1. Prepare the Git repository
 
@@ -50,20 +50,11 @@ where pubname = 'supabase_realtime'
 
 Keep the migration's table permissions in place. The Next.js server checks who can read or update rooms before contacting Supabase.
 
-## 3. Configure admin email sign-in
+## 3. Configure admin accounts
 
-1. In Supabase **Authentication → Sign In / Providers**, enable the **Email** provider and email confirmation. Allow new users to sign up if organizers should be able to create their own accounts. Auctionly accepts a six-digit email code. [Passwordless email sign-in](https://supabase.com/docs/guides/auth/auth-email-passwordless) · [Auth configuration](https://supabase.com/docs/guides/auth/general-configuration)
-2. In **Authentication → Email**, edit the **Confirm signup** and **Magic Link** templates. Use the body below in both so first-time and returning organizers receive a code they can enter in Auctionly. [Supabase email templates](https://supabase.com/docs/guides/auth/auth-email-templates)
+In Supabase **Authentication → Sign In / Providers**, enable the **Email** provider. Organizers create an account in Auctionly by choosing an email and password. The Auctionly server creates the Supabase user directly, and returning organizers sign in with their password. This flow runs without email templates or SMTP. [Create a Supabase user](https://supabase.com/docs/reference/javascript/auth-admin-createuser) · [Password-based Auth](https://supabase.com/docs/guides/auth/passwords)
 
-   ```html
-   <h2>Sign in to Auctionly</h2>
-   <p>Your verification code is <strong>{{ .Token }}</strong>.</p>
-   <p>Enter this code on the Auctionly sign-in screen.</p>
-   ```
-
-3. Under **Authentication → Email → SMTP Settings**, enable custom SMTP for production email delivery. The built-in sender can be used for an initial smoke test with an address on the Supabase project team. Other organizer addresses require custom SMTP. [Supabase custom SMTP](https://supabase.com/docs/guides/auth/auth-smtp)
-
-   For example, with Resend, verify a sending domain and create a sending API key. In Supabase, set the sender name to `Auctionly` and use a sender address on that domain, such as `no-reply@yourdomain.com`. Set the SMTP host to `smtp.resend.com`, port to `465`, username to `resend`, and password to the Resend API key. Add those SMTP settings in Supabase. [Resend setup for Supabase](https://resend.com/docs/send-with-supabase-smtp)
+For an existing hosted organizer who used email codes, find their existing user ID under **Authentication → Users**. After confirming the organizer's identity, set a password on that same user from a trusted server using `supabase.auth.admin.updateUserById(userId, { password })`. Their rooms are tied to that user ID. Use this same project-owner process for a forgotten password. [Update a Supabase user's password](https://supabase.com/docs/reference/javascript/auth-admin-updateuserbyid)
 
 ## 4. Gather the hosting environment variables
 
@@ -76,8 +67,8 @@ node -p "require('node:crypto').randomBytes(32).toString('hex')"
 | Variable | Value |
 | --- | --- |
 | `SUPABASE_URL` | The project HTTPS URL, such as `https://your-project-ref.supabase.co`. |
-| `SUPABASE_PUBLISHABLE_KEY` | The project's `sb_publishable_…` key for admin email sign-in. |
-| `SUPABASE_SECRET_KEY` | The project's `sb_secret_…` key for server-side database access. |
+| `SUPABASE_PUBLISHABLE_KEY` | The project's `sb_publishable_…` key for admin password sign-in. |
+| `SUPABASE_SECRET_KEY` | The project's `sb_secret_…` key for server-side database access and admin account creation. |
 | `AUCTIONLY_SESSION_SECRET` | The random value generated above. Keep this value stable across production deployments. It signs sessions, encrypts private room entry codes, and derives team codes. |
 | `SUPABASE_REALTIME_KEY` | Optional. Start with this unset. If push updates fail because the project requires a Realtime JWT and the project still provides the legacy `service_role` JWT, set that JWT here and redeploy. |
 
@@ -105,21 +96,21 @@ In Supabase **Authentication → URL Configuration**, set **Site URL** to the fi
 
 Run a small test auction on that URL before inviting participants.
 
-1. Open **My rooms**, request a sign-in code, and enter the six digits from your inbox. If custom SMTP is configured, try an organizer address outside the Supabase project team to confirm email delivery.
+1. Open **My rooms** and choose **Create an admin account**. Enter an email and password and check that the room list opens immediately.
 2. Create a **private** room with two teams. Import [sample-players.csv](sample-players.csv), choose the `Name` column, and confirm setup. For a faster test, use a copy with two rows of names.
 3. Copy the room link and room code from **Share room**. Open the link in a private window or on a phone. Enter the room code and confirm that the viewer reaches the lobby.
 4. As admin, open **Captain access → Captain codes**. Enter a team code in the second browser, request that team, and approve the request in the admin browser.
 5. Click **Start now**. Record an in-person bid in the admin browser and place the next bid as the approved captain. Check that the price and leading team update on both screens without a reload. Mark the player sold and verify the winning budget drops by the sale price once.
 6. Mark another player unsold, advance through the second round, and publish the results. Open the room in the second browser and download the results CSV.
-7. Sign out of the admin browser, sign in again with the same email, and verify the room appears under **My rooms**.
+7. Sign out of the admin browser, sign in again with the same email and password, and verify the room appears under **My rooms**.
 
 ## 7. Troubleshoot and roll back
 
 | Symptom | What to check |
 | --- | --- |
 | The build succeeds but room creation fails | Check the project's build logs for Node compatibility, then check the runtime logs for the failing request. Confirm the production variables point to the same Supabase project, all required variables are present, and the SQL migration completed. Deploy again after changing the variables. |
-| No code arrives | Check Supabase Auth logs and your SMTP provider's delivery activity. Verify the sender domain and address, Email provider settings, recipient address, and whether a rate limit was reached. |
-| The email contains a link or the code has the wrong length | Check both email templates for `{{ .Token }}` and confirm that the email OTP length is six digits. Request a fresh code after saving. |
+| Admin account creation fails | Check that the secret key belongs to the selected Supabase project. If the email already belongs to an organizer, use the existing account. Check Supabase Auth logs for password policy errors or rate limits. |
+| An existing organizer cannot sign in | Verify the email and password. For an account created with email codes, set a password on the existing user ID using the process in step 3. |
 | Captains reach the room but cannot request a team | Share the code from **Captain access → Captain codes** for the team they selected. The room-entry code is for getting into a private room. |
 | Bids update only after a delay | The app can use polling. To check push, open the browser's Network panel and inspect the `/api/auction/live` event stream for a fresh `room` event after another browser places a bid. The stream reconnects periodically. Check Supabase Realtime is enabled and the revision table is in `supabase_realtime`. If logs show a JWT error and a legacy `service_role` JWT is available, use the optional `SUPABASE_REALTIME_KEY` and redeploy. |
 

@@ -49,7 +49,7 @@ export function localDatabase(): DatabaseSync {
     create table if not exists rooms (id text primary key, owner_id text not null, revision integer not null, state text not null);
     create index if not exists rooms_owner on rooms(owner_id);
     create table if not exists rate_limits (bucket text primary key, attempts integer not null, expires integer not null);
-    create table if not exists login_codes (email text primary key, digest text not null, expires integer not null);
+    create table if not exists admin_credentials (email text primary key, salt text not null, password_hash text not null);
   `);
   serverState.auctionlyLocalDb = db;
   return db;

@@ -13,15 +13,15 @@ import {
 import { command, uuid, type AccountPayload, type RoomPayload } from '@/lib/contracts';
 import {
   captainCodeFor,
+  createAdmin,
   limit,
   newGuest,
   newRoomCode,
   openRoomCode,
   readActor,
-  sendAdminCode,
+  signInAdmin,
   validCaptainCode,
   validRoomCode,
-  verifyAdminCode,
   writeActor,
 } from '@/lib/session';
 import { localMode, store, type Stored } from '@/lib/store';
@@ -118,13 +118,18 @@ export async function POST(request: NextRequest) {
     const parsed = command.safeParse(await bodyOf(request));
     if (!parsed.success) throw new AuctionError('Check the details and try again.', 422);
     const input = parsed.data;
-    if (input.kind === 'sendCode') {
-      await limit(request, 'send-code', input.email, 4, 20, 10 * 60);
-      return json({ devCode: await sendAdminCode(input.email) });
-    }
-    if (input.kind === 'verifyCode') {
-      await limit(request, 'verify-code', input.email, 12, 45, 10 * 60);
-      return writeActor(json({ admin: true }), await verifyAdminCode(input.email, input.code));
+    if (input.kind === 'signUp' || input.kind === 'signIn') {
+      const registering = input.kind === 'signUp';
+      await limit(
+        request,
+        `admin-${input.kind}`,
+        input.email,
+        registering ? 4 : 12,
+        registering ? 20 : 60,
+        10 * 60,
+      );
+      const authenticate = registering ? createAdmin : signInAdmin;
+      return writeActor(json({ admin: true }), await authenticate(input.email, input.password));
     }
     if (input.kind === 'signOut') return writeActor(json({ admin: false }), null);
 

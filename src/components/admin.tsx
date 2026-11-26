@@ -209,25 +209,23 @@ export function Admin({ startCreate }: { startCreate: boolean }) {
 
 function SignIn({ onSignIn }: { onSignIn: () => Promise<void> }) {
   const [email, setEmail] = useState('');
-  const [code, setCode] = useState('');
-  const [sent, setSent] = useState(false);
-  const [devCode, setDevCode] = useState<string | null>(null);
+  const [password, setPassword] = useState('');
+  const [registering, setRegistering] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (new TextEncoder().encode(password).length > 72) {
+      setError('Use a shorter password. The limit is 72 bytes.');
+      return;
+    }
     setBusy(true);
     setError('');
     try {
-      if (sent) {
-        await api('', { kind: 'verifyCode', email: email.trim(), code });
-        await onSignIn();
-      } else {
-        const response = await api<{ devCode: string | null }>('', { kind: 'sendCode', email: email.trim() });
-        setDevCode(response.devCode);
-        setSent(true);
-      }
+      await api('', { kind: registering ? 'signUp' : 'signIn', email: email.trim(), password });
+      setPassword('');
+      await onSignIn();
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -240,65 +238,59 @@ function SignIn({ onSignIn }: { onSignIn: () => Promise<void> }) {
       <span className="feature-icon">
         <KeyRound size={24} />
       </span>
-      <h1>{sent ? 'Enter your sign-in code' : 'Sign in as admin'}</h1>
+      <h1>{registering ? 'Create an admin account' : 'Sign in as admin'}</h1>
       <p className="muted">
-        {sent
-          ? `Enter the six-digit code for ${email}.`
-          : 'Use your email to create an auction or reopen a room you manage.'}
+        {registering
+          ? 'Choose an email address and password to manage your auctions.'
+          : 'Sign in to create an auction or reopen a room you manage.'}
       </p>
       <form className="stack" onSubmit={submit}>
-        {sent ? (
-          <label>
-            Sign-in code
-            <input
-              key="otp"
-              autoFocus
-              value={code}
-              onChange={(event) => setCode(event.target.value.replace(/\D/g, '').slice(0, 6))}
-              autoComplete="one-time-code"
-              inputMode="numeric"
-              pattern="[0-9]{6}"
-              placeholder="000000"
-              required
-            />
-          </label>
-        ) : (
-          <label>
-            Email address
-            <input
-              key="email"
-              autoFocus
-              type="email"
-              value={email}
-              onChange={(event) => setEmail(event.target.value)}
-              autoComplete="email"
-              placeholder="you@example.com"
-              required
-            />
-          </label>
-        )}
-        {sent && devCode && (
-          <div className="dev-code">
-            Local development code <strong>{devCode}</strong>
-          </div>
+        <label>
+          Email address
+          <input
+            autoFocus
+            type="email"
+            value={email}
+            onChange={(event) => setEmail(event.target.value)}
+            autoComplete="username"
+            placeholder="you@example.com"
+            required
+          />
+        </label>
+        <label>
+          Password
+          <input
+            type="password"
+            value={password}
+            onChange={(event) => setPassword(event.target.value)}
+            autoComplete={registering ? 'new-password' : 'current-password'}
+            minLength={registering ? 8 : undefined}
+            maxLength={72}
+            aria-describedby={registering ? 'admin-password-hint' : undefined}
+            required
+          />
+        </label>
+        {registering && (
+          <small id="admin-password-hint" className="muted">
+            Use at least 8 characters.
+          </small>
         )}
         <Notice message={error} />
         <Button type="submit" busy={busy}>
-          {sent ? 'Verify and sign in' : 'Send sign-in code'}
+          {registering ? 'Create account' : 'Sign in'}
         </Button>
-        {sent && (
-          <Button
-            type="button"
-            kind="plain"
-            onClick={() => {
-              setSent(false);
-              setCode('');
-              setError('');
-            }}
-          >
-            Change email or request a new code
-          </Button>
-        )}
+        <Button
+          type="button"
+          kind="plain"
+          disabled={busy}
+          onClick={() => {
+            setRegistering(!registering);
+            setPassword('');
+            setError('');
+          }}
+        >
+          {registering ? 'Back to sign in' : 'Create an admin account'}
+        </Button>
       </form>
     </section>
   );

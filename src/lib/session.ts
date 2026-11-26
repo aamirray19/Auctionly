@@ -5,6 +5,7 @@ import {
   randomBytes,
   randomInt,
   randomUUID,
+  scrypt,
   timingSafeEqual,
 } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -138,42 +139,16 @@ export async function limit(
   }
 }
 
-export async function sendAdminCode(email: string): Promise<string | null> {
-  if (!localMode()) {
-    const { error } = await supabaseClient('login').auth.signInWithOtp({ email });
-    if (error)
-      throw new AuctionError(
-        'A sign-in code could not be sent. Try again in a moment.',
-        error.status === 429 ? 429 : 502,
-      );
-    return null;
-  }
-  const code = String(randomInt(0, 1_000_000)).padStart(6, '0');
-  const db = localDatabase();
-  db.prepare('delete from login_codes where expires <= ?').run(Date.now());
-  db.prepare(
-    `insert into login_codes (email, digest, expires) values (?, ?, ?) on conflict (email)
-    do update set digest = excluded.digest, expires = excluded.expires`,
-  ).run(email, digest('login-code', `${email}:${code}`), Date.now() + 10 * 60 * 1000);
-  return code;
+function hashLocalPassword(password: string, salt: Buffer): Promise<Buffer> {
+  return new Promise((resolveHash, reject) => {
+    scrypt(password, salt, 64, { N: 32768, r: 8, p: 3, maxmem: 64 * 1024 * 1024 }, (error, hash) => {
+      if (error) reject(error);
+      else resolveHash(hash);
+    });
+  });
 }
 
-export async function verifyAdminCode(email: string, code: string): Promise<Actor> {
-  if (!localMode()) {
-    const { data, error } = await supabaseClient('login').auth.verifyOtp({
-      email,
-      token: code,
-      type: 'email',
-    });
-    if (error || !data.user || !data.session)
-      throw new AuctionError('That code is invalid or expired. Check the code or request a new one.', 401);
-    return { id: data.user.id, role: 'admin' };
-  }
-  const accepted = localDatabase()
-    .prepare('delete from login_codes where email = ? and digest = ? and expires > ? returning email')
-    .get(email, digest('login-code', `${email}:${code}`), Date.now());
-  if (!accepted)
-    throw new AuctionError('That code is invalid or expired. Check the code or request a new one.', 401);
+function localAdmin(email: string): Actor {
   const id = Buffer.from(digest('local-admin', email), 'base64url').subarray(0, 16);
   id[6] = (id[6] & 15) | 64;
   id[8] = (id[8] & 63) | 128;
@@ -182,4 +157,58 @@ export async function verifyAdminCode(email: string, code: string): Promise<Acto
     id: [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join('-'),
     role: 'admin',
   };
+}
+
+function checkAuthService(error: { status?: number } | null) {
+  if (error?.status === 429)
+    throw new AuctionError('Too many attempts. Wait a few minutes and try again.', 429);
+  if (error && (!error.status || error.status >= 500))
+    throw new AuctionError('Admin sign-in is temporarily unavailable. Try again in a moment.', 502);
+}
+
+export async function createAdmin(email: string, password: string): Promise<Actor> {
+  const registrationError =
+    'Could not create an account with those details. If you have an account, sign in.';
+  if (!localMode()) {
+    // The Admin API provisions the account without a confirmation email.
+    const { data, error } = await supabaseClient('data').auth.admin.createUser({
+      email,
+      password,
+      email_confirm: true,
+    });
+    checkAuthService(error);
+    if (error?.code === 'weak_password')
+      throw new AuctionError('Choose a stronger password and try again.', 422);
+    if (error || !data.user) throw new AuctionError(registrationError, 409);
+    return { id: data.user.id, role: 'admin' };
+  }
+
+  const salt = randomBytes(16);
+  const hash = await hashLocalPassword(password, salt);
+  const result = localDatabase()
+    .prepare(
+      'insert into admin_credentials (email, salt, password_hash) values (?, ?, ?) on conflict do nothing',
+    )
+    .run(email, salt.toString('base64url'), hash.toString('base64url'));
+  if (result.changes !== 1) throw new AuctionError(registrationError, 409);
+  return localAdmin(email);
+}
+
+export async function signInAdmin(email: string, password: string): Promise<Actor> {
+  const invalidCredentials = 'The email or password is incorrect.';
+  if (!localMode()) {
+    const { data, error } = await supabaseClient('login').auth.signInWithPassword({ email, password });
+    checkAuthService(error);
+    if (error || !data.user || !data.session) throw new AuctionError(invalidCredentials, 401);
+    return { id: data.user.id, role: 'admin' };
+  }
+
+  const record = localDatabase()
+    .prepare('select salt, password_hash from admin_credentials where email = ?')
+    .get(email);
+  const salt = record ? Buffer.from(String(record.salt), 'base64url') : Buffer.alloc(16);
+  const expected = record ? Buffer.from(String(record.password_hash), 'base64url') : Buffer.alloc(64);
+  const hash = await hashLocalPassword(password, salt);
+  if (!timingSafeEqual(hash, expected) || !record) throw new AuctionError(invalidCredentials, 401);
+  return localAdmin(email);
 }

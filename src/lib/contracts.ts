@@ -17,6 +17,11 @@ const email = z
   .email()
   .max(254)
   .transform((value) => value.toLowerCase());
+const password = z
+  .string()
+  .min(1)
+  .max(72)
+  .refine((value) => new TextEncoder().encode(value).length <= 72);
 const name = z.string().trim().min(1).max(120);
 const amount = z.int().min(0).max(MAX_MONEY);
 const lotKey = z.string().regex(/^[12]:[a-f0-9-]{36}$/);
@@ -57,8 +62,8 @@ const action = z.discriminatedUnion('type', [
 ]);
 
 export const command = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('sendCode'), email }),
-  z.object({ kind: z.literal('verifyCode'), email, code }),
+  z.object({ kind: z.literal('signUp'), email, password: password.min(8) }),
+  z.object({ kind: z.literal('signIn'), email, password }),
   z.object({ kind: z.literal('signOut') }),
   z.object({
     kind: z.literal('create'),

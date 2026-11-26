@@ -131,11 +131,11 @@ The framework, deployment plan, and development commands belong in the implement
 | Reconnection | A captain who refreshes or reconnects in the same browser retains approved access and sees the latest player, bids, and budgets. |
 | Final publication and export | The admin reviews and publishes the results. Eligible viewers see the same rosters, sale prices, balances, and unsold players, and the CSV matches the published player results. |
 
-## 9. Admin sign-in and recovery proposal
+## 9. Admin accounts and sign-in
 
-Use Supabase Auth to send a one-time code to the admin's email. The admin verifies the code before creating a room. Save room ownership against the authenticated account ID so the admin can sign in with the same email on a new device, open **My rooms**, and resume from the saved state. The app checks ownership before allowing admin actions. The room code continues to grant viewer access to a private room. For production delivery to admins outside the Supabase project team, configure a custom SMTP provider. [Supabase email sign-in](https://supabase.com/docs/guides/auth/auth-email-passwordless) · [Supabase SMTP setup](https://supabase.com/docs/guides/auth/auth-smtp)
+Organizers choose an email and password when they create an admin account. The app provisions the account and signs them in directly. Email serves as a sign-in identifier. Returning organizers enter their email and password. Save room ownership against the authenticated account ID so an admin can open **My rooms** from a new device and resume the saved auction. Check ownership before allowing admin actions. Password resets are handled by the project owner. [Supabase password sign-in](https://supabase.com/docs/guides/auth/passwords)
 
-If approved, verify that the same email account can reopen and manage its rooms in a fresh browser and that a different account with the room link and code receives only viewer access unless approved as a captain.
+Verify that an organizer can create an account and access **My rooms** immediately, reopen a room in a fresh browser with their email and password, and receives an error for an incorrect password. A different account with the room link and code receives viewer access and can request captain access with a team code.
 
 ## 10. Room capacity
 

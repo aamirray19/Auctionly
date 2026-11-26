@@ -2,12 +2,13 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
 
-async function signIn(page: Page, email: string) {
+const adminPassword = 'test-only-auction-password';
+
+async function authenticate(page: Page, email: string, register = false) {
+  if (register) await page.getByRole('button', { name: 'Create an admin account', exact: true }).click();
   await page.getByLabel('Email address').fill(email);
-  await page.getByRole('button', { name: 'Send sign-in code' }).click();
-  const code = await page.locator('.dev-code strong').innerText();
-  await page.getByLabel('Sign-in code', { exact: true }).fill(code);
-  await page.getByRole('button', { name: 'Verify and sign in' }).click();
+  await page.getByLabel('Password').fill(adminPassword);
+  await page.getByRole('button', { name: register ? 'Create account' : 'Sign in', exact: true }).click();
 }
 
 test('a private hybrid auction runs from setup through CSV export and admin recovery', async ({
@@ -20,7 +21,7 @@ test('a private hybrid auction runs from setup through CSV export and admin reco
   await expect(admin.getByRole('heading', { name: 'Run your next player auction.' })).toBeVisible();
   if (process.env.AUCTIONLY_CAPTURE_VISUALS) await admin.screenshot({ path: '.auctionly/home.png' });
   await admin.getByRole('link', { name: 'Create an auction' }).click();
-  await signIn(admin, email);
+  await authenticate(admin, email, true);
   await admin.getByLabel('Room name').fill('Sunday League Auction');
   await admin.getByRole('radio', { name: /Private/ }).check();
   await admin.getByRole('button', { name: 'Create room' }).click();
@@ -126,7 +127,11 @@ test('a private hybrid auction runs from setup through CSV export and admin reco
   expect(await readFile(await (await download).path(), 'utf8')).toContain(`${first},Sold,Titans,1.5,Cr`);
 
   await remote.goto(`${baseURL}/admin`);
-  await signIn(remote, email);
+  await remote.getByLabel('Email address').fill(email);
+  await remote.getByLabel('Password').fill('incorrect-password');
+  await remote.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(remote.getByRole('main').getByRole('alert')).toHaveText('The email or password is incorrect.');
+  await authenticate(remote, email);
   await expect(remote.getByRole('link', { name: /Sunday League Auction/ })).toBeVisible();
   await remoteContext.close();
 });
@@ -137,9 +142,14 @@ test('a public room resolves concurrent bids and retried sales through its API',
   baseURL,
 }) => {
   await admin.goto('/admin');
-  await signIn(admin, `race-${randomUUID()}@example.test`);
+  const email = `race-${randomUUID()}@example.test`;
+  await authenticate(admin, email, true);
   await expect(admin.getByRole('heading', { name: 'My rooms' })).toBeVisible();
   const endpoint = `${baseURL}/api/auction`;
+  const duplicate = await admin.request.post(endpoint, {
+    data: { kind: 'signUp', email, password: 'a-different-test-password' },
+  });
+  expect(duplicate.status()).toBe(409);
   const id = randomUUID();
   const team = randomUUID();
   const other = randomUUID();

@@ -576,17 +576,6 @@ svg {
 .empty-state p {
   color: var(--muted);
 }
-.dev-code {
-  background: var(--soft);
-  color: var(--primary-hover);
-  display: flex;
-  gap: 9px;
-  align-items: center;
-  flex-wrap: wrap;
-  border-radius: 9px;
-  padding: 8px 12px;
-}
-.dev-code strong,
 .code-field {
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.15em;
