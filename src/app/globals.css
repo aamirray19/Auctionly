@@ -1417,6 +1417,9 @@ meter::-moz-meter-bar {
   gap: 12px;
 }
 .captain-waiting p { margin: 0; }
+.player-details { display: block; color: var(--muted); font-weight: 500; }
+.captain-roster { margin-top: 18px; }
+.captain-roster h3 { margin: 0 0 10px; }
 
 @media (prefers-reduced-motion: reduce) {
   *,

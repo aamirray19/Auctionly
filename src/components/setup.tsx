@@ -11,8 +11,8 @@ import {
   Users,
 } from 'lucide-react';
 import { useRef, useState, type FormEvent } from 'react';
-import type { Config, Visibility } from '@/lib/auction';
-import { playerNames, readCsv, uniquePlayerNames, type CsvSource } from '@/lib/csv';
+import type { Config, PlayerSeed, Visibility } from '@/lib/auction';
+import { playerRecords, readCsv, uniquePlayerRecords, type CsvSource } from '@/lib/csv';
 import { formatMoney, moneyValue, parseMoney, UNITS } from '@/lib/money';
 import { Button, Notice, Select } from './shared';
 
@@ -62,7 +62,9 @@ export function SetupWizard({
   const [increment, setIncrement] = useState(initial ? moneyValue(initial.increment) : '0.5');
   const [maxPlayers, setMaxPlayers] = useState(String(initial?.maxPlayers ?? 2));
   const [timerSeconds, setTimerSeconds] = useState(String(initial?.timerSeconds ?? 60));
-  const [names, setNames] = useState<string[]>(initial?.names ?? []);
+  const [players, setPlayers] = useState<PlayerSeed[]>(
+    initial?.players ?? initial?.names?.map((name) => ({ name })) ?? [],
+  );
   const [source, setSource] = useState<CsvSource | null>(null);
   const [fileName, setFileName] = useState('');
   const [column, setColumn] = useState('');
@@ -72,12 +74,20 @@ export function SetupWizard({
   const importNumber = useRef(0);
   const heading = useRef<HTMLHeadingElement>(null);
   const visibleTeams = teams.slice(0, Number(count));
-  const imported = source && column ? playerNames(source, Number(column)) : null;
-  const currentNames = imported
+  let imported: ReturnType<typeof playerRecords> | null = null;
+  let importError = '';
+  if (source && column) {
+    try {
+      imported = playerRecords(source, Number(column));
+    } catch (error) {
+      importError = error instanceof Error ? error.message : 'Check the player details in the CSV.';
+    }
+  }
+  const currentPlayers = imported
     ? omitDuplicates
-      ? uniquePlayerNames(imported.names)
-      : imported.names
-    : names;
+      ? uniquePlayerRecords(imported.players)
+      : imported.players
+    : players;
 
   function navigate(target: number) {
     setError('');
@@ -107,7 +117,7 @@ export function SetupWizard({
       if (importNumber.current !== request) return;
       setSource(parsed);
       setFileName(file.name);
-      setNames([]);
+      setPlayers([]);
       setOmitDuplicates(false);
       const cue = parsed.headers.findIndex((label) => /^(name|player[ _-]?name|player)$/i.test(label));
       setColumn(cue >= 0 ? String(cue) : '');
@@ -127,7 +137,7 @@ export function SetupWizard({
       increment: parseMoney(increment)!,
       maxPlayers: Number(maxPlayers),
       timerSeconds: Number(timerSeconds),
-      names: currentNames,
+      players: currentPlayers,
       teams: visibleTeams.map((team) => ({
         id: team.id,
         name: team.name.trim(),
@@ -176,15 +186,19 @@ export function SetupWizard({
       }
     }
     if (step === 2) {
-      if (!currentNames.length) {
+      if (importError) {
+        setError(importError);
+        return;
+      }
+      if (!currentPlayers.length) {
         setError('Import a CSV and choose a column with at least one player name.');
         return;
       }
-      if (currentNames.some((name) => name.length > 120)) {
+      if (currentPlayers.some((player) => player.name.length > 120)) {
         setError('Player names can be up to 120 characters. Update the CSV and try again.');
         return;
       }
-      if (currentNames.length > visibleTeams.length * Number(maxPlayers)) {
+      if (currentPlayers.length > visibleTeams.length * Number(maxPlayers)) {
         setError('Add enough team player slots for everyone in the CSV.');
         return;
       }
@@ -226,7 +240,7 @@ export function SetupWizard({
               [
                 'Enter the teams competing in this auction and their captains.',
                 'Choose how teams receive their funds and how bids increase.',
-                'Choose a single name column from your CSV file.',
+                'Choose the name column. Age and Position are included automatically when present.',
                 'Check these settings before opening the auction lobby.',
               ][step]
             }
@@ -417,6 +431,7 @@ export function SetupWizard({
                 </Select>
               </label>
             )}
+            {importError && <Notice message={importError} />}
             {imported && (
               <>
                 <Notice
@@ -440,8 +455,8 @@ export function SetupWizard({
                 )}
               </>
             )}
-            {(imported || currentNames.length > 0) && (
-              <NameList names={currentNames} repeats={omitDuplicates ? undefined : imported?.repeats} />
+            {(imported || currentPlayers.length > 0) && (
+              <NameList players={currentPlayers} repeats={omitDuplicates ? undefined : imported?.repeats} />
             )}
           </div>
         )}
@@ -506,7 +521,7 @@ export function SetupWizard({
                   : undefined
               }
             />
-            <NameList names={currentNames} />
+            <NameList players={currentPlayers} />
             <p className="muted">Player order is shuffled when you confirm a new list.</p>
           </div>
         )}
@@ -533,18 +548,21 @@ export function SetupWizard({
   );
 }
 
-function NameList({ names, repeats }: { names: string[]; repeats?: Set<string> }) {
+function NameList({ players, repeats }: { players: PlayerSeed[]; repeats?: Set<string> }) {
   return (
     <section className="name-preview">
       <h3>
-        {names.length} {names.length === 1 ? 'player' : 'players'}
+        {players.length} {players.length === 1 ? 'player' : 'players'}
       </h3>
-      {names.length > 0 ? (
+      {players.length > 0 ? (
         <ul>
-          {names.map((name, index) => (
-            <li key={`${index}:${name}`}>
-              {name}
-              {repeats?.has(name.toLowerCase()) && <small>Repeated name</small>}
+          {players.map((player, index) => (
+            <li key={`${index}:${player.name}`}>
+              {player.name}
+              {(player.age !== null && player.age !== undefined || player.position) && (
+                <small>{[player.age === null || player.age === undefined ? null : `Age ${player.age}`, player.position].filter(Boolean).join(' · ')}</small>
+              )}
+              {repeats?.has(player.name.toLowerCase()) && <small>Repeated name</small>}
             </li>
           ))}
         </ul>

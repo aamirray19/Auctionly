@@ -14,7 +14,7 @@ import {
   Users,
 } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
-import type { Bid, RoomView } from '@/lib/auction';
+import type { Bid, Player, RoomView } from '@/lib/auction';
 import type { RoomPayload } from '@/lib/contracts';
 import { resultsCsv } from '@/lib/csv';
 import { formatMoney } from '@/lib/money';
@@ -23,6 +23,14 @@ import { Button, Dialog, Notice, Select } from './shared';
 
 type StageProps = { room: RoomView; busy: boolean; send: SendAction };
 type CaptainAccessProps = StageProps & { captainCodes: RoomPayload['captainCodes'] };
+
+function PlayerDetails({ player }: { player: Player }) {
+  const details = [
+    player.age === null || player.age === undefined ? null : `Age ${player.age}`,
+    player.position || null,
+  ].filter(Boolean);
+  return details.length ? <small className="player-details">{details.join(' · ')}</small> : null;
+}
 
 export function TeamBudgets({ room }: { room: RoomView }) {
   return (
@@ -164,6 +172,19 @@ export function CaptainPanel({ room, busy, send, captainCodes }: CaptainAccessPr
             <h2>Captain for {findTeam(room.myTeamId)?.name}</h2>
             <p className="muted">You can bid for this team from this browser.</p>
           </div>
+        </div>
+        <div className="captain-roster">
+          <h3>Players bought ({room.myRoster.length})</h3>
+          {room.myRoster.length ? (
+            <ul className="bid-list">
+              {room.myRoster.map(({ player, outcome }) => (
+                <li key={player.id}>
+                  <div><strong>{player.name}</strong><PlayerDetails player={player} /></div>
+                  <strong>{outcome.status === 'sold' && formatMoney(outcome.price, room.unit)}</strong>
+                </li>
+              ))}
+            </ul>
+          ) : <p className="muted">No players bought yet.</p>}
         </div>
       </section>
     );
@@ -333,6 +354,9 @@ export function LiveAuction({
   const leadingTeam = room.teams.find((team) => team.id === highest?.teamId);
   const myTeam = room.teams.find((team) => team.id === room.myTeamId);
   const chosen = room.teams.find((team) => team.id === teamId);
+  const maxValidBid = myTeam && myTeam.maxBid >= nextBid
+    ? nextBid + Math.floor((myTeam.maxBid - nextBid) / (room.increment ?? 1)) * (room.increment ?? 1)
+    : 0;
   const paused = room.status === 'paused';
   const blocked = paused || reconnecting;
   const secondsLeft = lot.deadline ? Math.max(0, Math.ceil((Date.parse(lot.deadline) - (lot.pausedAt ? Date.parse(lot.pausedAt) : clock + clockOffset)) / 1000)) : null;
@@ -368,6 +392,7 @@ export function LiveAuction({
               <div>
                 <p>Current player</p>
                 <h2>{lot.player.name}</h2>
+                <PlayerDetails player={lot.player} />
               </div>
             </div>
             <div className="lot-prices" aria-live="polite">
@@ -443,6 +468,7 @@ export function LiveAuction({
                 <div>
                   <h2>Bid for {myTeam.name}</h2>
                   <p className="muted">{formatMoney(myTeam.remaining, room.unit)} available</p>
+                  <p className="muted">Maximum bid for this player: {maxValidBid ? formatMoney(maxValidBid, room.unit) : 'No valid bid available'}</p>
                 </div>
               </div>
               <Button
@@ -547,7 +573,7 @@ export function LiveAuction({
               ) : (
                 <>
                   <strong>{confirm.player}</strong> will be marked unsold
-                  {lot.round === 1 ? ' and offered again in round 2' : ' in the final results'}.
+                  {` and offered again in round ${lot.round + 1}`}.
                 </>
               )}
             </p>
@@ -660,7 +686,7 @@ export function Results({ room, send, busy }: StageProps) {
                   <ul className="bid-list">
                     {roster.map(({ player, outcome }) => (
                       <li key={player.id}>
-                        <strong>{player.name}</strong>
+                        <div><strong>{player.name}</strong><PlayerDetails player={player} /></div>
                         <strong>{outcome.status === 'sold' && formatMoney(outcome.price, room.unit)}</strong>
                       </li>
                     ))}

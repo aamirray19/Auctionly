@@ -32,7 +32,7 @@ Follow [deploy.md](deploy.md) for the full setup, environment variables, and hos
 
 5. Deploy, create an admin account with an email and password, and run a private auction with a second browser profile. Check sign-in, captain approval, bidding, and the downloadable results in the deployed environment.
 
-The same room rules run against both storage backends. A revision check on each write keeps simultaneous bids and sales consistent. Only the server can access room records and Realtime revision events. CSV imports are parsed in the browser and only the selected player names are sent.
+The same room rules run against both storage backends. A revision check on each write keeps simultaneous bids and sales consistent. Only the server can access room records and Realtime revision events. CSV imports are parsed in the browser; only the selected player names and optional Age and Position columns are sent. [This cleaned football CSV](Football_Initial_14_to_16+_auctionly.csv) is ready to import. Captains see their highest valid bid and purchased players during the auction. A disconnected captain can reconnect in the same browser while the timer continues; the admin can pause manually.
 
 Setup validates up to 200 teams, a 4 MB source CSV, and a 1 MB submitted configuration. These are input limits. Live room capacity depends on deployment and traffic.
 

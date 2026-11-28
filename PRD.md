@@ -50,12 +50,12 @@ Require a starting budget for every team and positive amounts for the base price
 
 ### 3.4 Player CSV import
 
-1. The admin uploads a CSV file and selects which header column contains player names. The app reads the headers to populate the selector and uses only the selected column to create player entries.
+1. The admin uploads a CSV file and selects which header column contains player names. The app also reads optional `Age` and `Position` columns when present, leaving blank values empty.
 2. Preview the extracted names and usable player count. Flag blank names and repeated names so the admin can review them. Trim surrounding whitespace, skip blank names, and allow the admin to review repeated entries before confirming. Two deliberately retained rows with the same name represent separate player entries.
 3. Show an actionable error for an unreadable CSV, a missing header or selected column, or an import with zero usable names. Let the admin replace the file or choose a different column before confirmation.
 4. Shuffle the approved list once when the setup is confirmed and persist that order for round one. Refreshing, restarting a session, or reconnecting preserves that order. A replacement player list requires a fresh review and confirmation before the auction starts.
 
-Persist only the selected player names and the app-generated information needed to run the auction. Other CSV fields and the original file are outside the stored player data.
+Persist only the selected player names, optional ages and positions, and the app-generated information needed to run the auction. Other CSV fields and the original file are outside the stored player data.
 
 ### 3.5 Review and start
 
@@ -72,7 +72,7 @@ Persist only the selected player names and the app-generated information needed 
 
 ### 4.1 Shared auction screen
 
-Display the current player, round and progress, auction status, base price or next valid bid, highest accepted bid and leading team when present, remaining budget for each team, and recent bid history. Keep the screen usable on a phone for captains and on a larger display for an in-person event. Indicate pending bids, rejected bids, and reconnecting status clearly.
+Display the current player's name and optional age and position, round and progress, auction status, base price or next valid bid, highest accepted bid and leading team when present, remaining budget for each team, and recent bid history. Captains see the highest valid bid available to them on the current player and a list of players they have bought. Keep the screen usable on a phone for captains and on a larger display for an in-person event. Indicate pending bids, rejected bids, and reconnecting status clearly.
 
 ### 4.2 Hybrid bidding
 
@@ -103,7 +103,7 @@ Display the current player, round and progress, auction status, base price or ne
 
 ## 6. Reliability, access, and usability
 
-- Save the room configuration, current round and player, bids, budgets, and outcomes as durable state. On reconnect, load the latest saved state and resume live updates. Captain access in the same browser should survive an ordinary refresh or network interruption.
+- Save the room configuration, current round and player, bids, budgets, and outcomes as durable state. On reconnect, load the latest saved state and resume live updates. Captain access in the same browser should survive an ordinary refresh or network interruption. A captain disconnect does not pause the timer automatically; the admin can pause manually.
 - Enforce room access, captain assignment, and all admin or bidding permissions on the server, including live subscriptions and result access. Rate-limit attempts for private room codes and team codes. Keep both kinds of codes separate from the room link and expose team codes only to the room admin.
 - Use the saved auction state as the authority for bids and sales. Invalid, duplicate, stale, or unauthorized actions should leave the state consistent and show the user what happened.
 - Support keyboard navigation, visible focus, and text labels for status changes. Make the current price and leading team readable without relying on color alone. Preserve access to the current state while a device reconnects and clearly indicate when it is current again.
@@ -122,7 +122,7 @@ The framework, deployment plan, and development commands belong in the implement
 | Captain code and approval | A viewer can request a team only with its code. Missing codes and codes belonging to a different team are rejected. The admin approves the request before the captain can bid for the assigned team. Revoked access loses bidding permission. |
 | Equal and custom budgets | Equal allocation gives every team the same starting amount. Custom allocation preserves each team's amount. Both display the selected room unit throughout the auction. |
 | Room-wide bid rules | Every player in every round opens at the same base price and uses the same increment. |
-| CSV with extra fields, blanks, and duplicate names | The admin can select the name column, review the count and names, and identify blanks and duplicates. Only the chosen names create player entries. The saved shuffled order persists across refreshes. |
+| CSV with extra fields, blanks, and duplicate names | The admin can select the name column, review the count and names, and identify blanks and duplicates. Optional Age and Position values follow the selected names; blank values remain empty. Other source columns are ignored. The saved shuffled order persists across refreshes. |
 | Confirm and start | The admin can review and edit setup, then start immediately, schedule a time, or leave the room ready for a manual start. The lobby waits for an approved captain for every team and for the admin to start bidding. Approved captains see a separate waiting page without a player name. |
 | Simultaneous in-person and online bidding | An admin-recorded bid and a captain bid can be accepted in sequence in the same room. Competing bids for the same amount produce one accepted bid, and viewers converge on the same leader and price. |
 | Budget, roster, and timer checks | Bids that exceed a team's player limit, protected base-price budget, or remaining time are rejected. Pausing freezes the timer; resuming restores the remaining time. |

@@ -6,6 +6,7 @@ export type Actor = { id: string; role: 'admin' | 'guest' };
 export type Visibility = 'public' | 'private';
 export type Status = 'draft' | 'lobby' | 'live' | 'paused' | 'review' | 'published';
 export type Team = { id: string; name: string; captain: string; budget: number };
+export type PlayerSeed = { name: string; age?: number | null; position?: string | null };
 export type Config = {
   teams: Team[];
   allocation: 'equal' | 'custom';
@@ -14,9 +15,10 @@ export type Config = {
   increment: number;
   maxPlayers: number;
   timerSeconds: number;
-  names: string[];
+  names?: string[];
+  players?: PlayerSeed[];
 };
-export type Player = { id: string; name: string };
+export type Player = { id: string } & PlayerSeed;
 export type Schedule = { instant: string; zone: string; local: string };
 export type Bid = { number: number; teamId: string; amount: number; via: 'admin' | 'captain'; at: string };
 export type Outcome = { status: 'sold'; teamId: string; price: number } | { status: 'unsold' };
@@ -95,6 +97,7 @@ export type RoomView = {
   request: Request | null;
   requests: Request[];
   claimedTeams: string[];
+  myRoster: Result[];
   results: { entries: Result[]; unsold: Result[] } | null;
 };
 
@@ -163,7 +166,12 @@ function validateConfig(config: Config): Config {
     name: team.name.trim(),
     captain: team.captain.trim(),
   }));
-  const names = config.names.map((name) => name.trim()).filter(Boolean);
+  const seeds: PlayerSeed[] = config.players ?? config.names?.map((name) => ({ name })) ?? [];
+  const players = seeds.map((player) => ({
+    name: player.name.trim(),
+    age: player.age ?? null,
+    position: player.position?.trim() || null,
+  }));
   const validMoney = (amount: number, min: number) =>
     Number.isSafeInteger(amount) && amount >= min && amount <= MAX_MONEY;
   requireCondition(
@@ -196,16 +204,17 @@ function validateConfig(config: Config): Config {
     'Equal allocation requires the same budget for each team.',
     422,
   );
-  requireCondition(names.length > 0, 'Import at least one player name.', 422);
+  requireCondition(players.length > 0 && players.every((player) => player.name && player.name.length <= 120), 'Import valid player names.', 422);
+  requireCondition(players.every((player) => (player.age === null || (Number.isInteger(player.age) && player.age >= 0 && player.age <= 120)) && (player.position === null || player.position.length <= 80)), 'Check player ages and positions.', 422);
   requireCondition(Number.isSafeInteger(config.maxPlayers) && config.maxPlayers > 0, 'Set a valid player limit for each team.', 422);
   requireCondition(Number.isSafeInteger(config.timerSeconds) && config.timerSeconds >= 10 && config.timerSeconds <= 3600, 'Set a timer from 10 seconds to 60 minutes.', 422);
-  requireCondition(teams.length * config.maxPlayers >= names.length, 'Add enough team slots for every player.', 422);
+  requireCondition(teams.length * config.maxPlayers >= players.length, 'Add enough team slots for every player.', 422);
   requireCondition(teams.every((team) => team.budget >= config.maxPlayers * config.base), 'Each team needs enough budget to fill its slots at the base price.', 422);
-  return { ...config, teams, names };
+  return { ...config, teams, players };
 }
 
-function shufflePlayers(names: string[]): Player[] {
-  const original = names.map((name) => ({ id: randomUUID(), name }));
+function shufflePlayers(players: PlayerSeed[]): Player[] {
+  const original = players.map((player) => ({ id: randomUUID(), ...player }));
   const shuffled = original.slice();
   for (let i = shuffled.length - 1; i > 0; i--) {
     const j = randomInt(i + 1);
@@ -359,8 +368,9 @@ export function applyAction(current: Room, actor: Actor, action: RoomAction, now
         'Setup is locked after the auction starts.',
       );
       const config = validateConfig(action.config);
-      if (JSON.stringify(room.config?.names) !== JSON.stringify(config.names))
-        room.players = shufflePlayers(config.names);
+      const previous = room.config?.players ?? room.config?.names?.map((name) => ({ name }));
+      if (JSON.stringify(previous) !== JSON.stringify(config.players))
+        room.players = shufflePlayers(config.players!);
       const teams = new Set(config.teams.map((team) => team.id));
       room.requests = Object.fromEntries(
         Object.entries(room.requests).filter(([, request]) => teams.has(request.teamId)),
@@ -484,16 +494,17 @@ export function roomView(room: Room, actor: Actor): RoomView {
   const lot = room.status === 'live' || room.status === 'paused' ? room.lots[key] : null;
   const player = lot && room.players.find((item) => item.id === room.order[room.position]);
   const highest = lot?.bids.at(-1) ?? null;
-  const resultEntries =
-    enter && (room.status === 'published' || (admin && room.status === 'review'))
-      ? room.players.flatMap((item) => {
+  const completed = enter
+    ? room.players.flatMap((item) => {
           for (let round = room.round; round >= 1; round--) {
             const outcome = room.lots[`${round}:${item.id}`]?.outcome;
             if (outcome) return [{ player: item, outcome, round }];
           }
           return [];
         })
-      : null;
+    : [];
+  const resultEntries = enter && (room.status === 'published' || (admin && room.status === 'review')) ? completed : null;
+  const myTeamId = request?.status === 'approved' ? request.teamId : null;
   return {
     access: enter ? 'ok' : room.status === 'draft' ? 'unavailable' : 'code',
     id: room.id,
@@ -532,13 +543,16 @@ export function roomView(room: Room, actor: Actor): RoomView {
             pausedAt: room.pausedAt ?? null,
           }
         : null,
-    myTeamId: request?.status === 'approved' ? request.teamId : null,
+    myTeamId,
     request,
     requests: admin ? Object.values(room.requests) : [],
     claimedTeams: enter
       ? Object.values(room.requests)
           .filter((item) => item.status === 'approved')
           .map((item) => item.teamId)
+      : [],
+    myRoster: myTeamId
+      ? completed.filter((item) => item.outcome.status === 'sold' && item.outcome.teamId === myTeamId)
       : [],
     results: resultEntries
       ? { entries: resultEntries, unsold: resultEntries.filter((item) => item.outcome.status === 'unsold') }

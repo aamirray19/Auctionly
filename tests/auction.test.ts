@@ -215,6 +215,32 @@ test('a bid cannot spend the base-price reserve for future roster slots', () => 
   assert.throws(() => event.act(admin, { type: 'bid', lotKey: lot.key, teamId, amount: 20_000 }), /remaining player slots/);
 });
 
+test('player age and position survive setup and a captain sees purchased players', () => {
+  const event = state();
+  const config = event.room.config!;
+  event.act(admin, {
+    type: 'configure',
+    config: {
+      ...config,
+      names: undefined,
+      players: [
+        { name: 'Alex Lee', age: 19, position: 'Keeper' },
+        { name: 'Sam Ray', age: null, position: null },
+        { name: 'Robin Das', age: 22, position: 'Defence' },
+      ],
+    },
+  });
+  event.approveCaptains();
+  event.act(admin, { type: 'start' });
+  const lot = roomView(event.room, admin).current!;
+  assert.ok('age' in lot.player);
+  const teamId = event.room.config!.teams[1].id;
+  event.act(remote, { type: 'bid', teamId, lotKey: lot.key, amount: lot.nextBid });
+  event.act(admin, { type: 'sold', lotKey: lot.key, bidNumber: 1 });
+  assert.deepEqual(roomView(event.room, remote).myRoster.map((item) => item.player), [lot.player]);
+  assert.deepEqual(roomView(event.room, viewer).myRoster, []);
+});
+
 test('timer closes bidding at zero but leaves the outcome for the admin', () => {
   const event = state();
   event.approveCaptains();

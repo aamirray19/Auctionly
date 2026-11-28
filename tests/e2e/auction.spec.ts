@@ -39,7 +39,7 @@ test('a private hybrid auction runs from setup through CSV export and admin reco
   await admin.locator('input[type=file]').setInputFiles({
     name: 'players.csv',
     mimeType: 'text/csv',
-    buffer: Buffer.from('Name,Notes\nAlex,Ignored note\n,Blank\nSam,Other\nRobin,Other\n'),
+    buffer: Buffer.from('Name,Age,Position,Notes\nAlex,19,Keeper,Ignored note\n,,,Blank\nSam,20,Defence,Other\nRobin,21,Midfield,Other\n'),
   });
   await expect(admin.getByText('1 blank name was skipped.')).toBeVisible();
   await expect(admin.getByText('Ignored note')).toHaveCount(0);
@@ -110,11 +110,13 @@ test('a private hybrid auction runs from setup through CSV export and admin reco
   await admin.getByRole('button', { name: 'Start now' }).click();
   const current = admin.getByRole('region', { name: 'Current player' });
   await expect(current.getByRole('timer')).toContainText('remaining');
+  await expect(current.getByText(/Age \d+/)).toBeVisible();
   const first = await current.getByRole('heading').innerText();
   if (process.env.AUCTIONLY_CAPTURE_VISUALS) await admin.screenshot({ path: '.auctionly/live.png' });
   await admin.getByLabel('Bidding team').selectOption({ label: 'Falcons' });
   await admin.getByRole('button', { name: 'Record 1 Cr' }).click();
   await expect(remote.getByRole('button', { name: 'Bid 1.5 Cr' })).toBeEnabled();
+  await expect(remote.getByText('Maximum bid for this player: 7 Cr')).toBeVisible();
   await admin.getByRole('button', { name: 'Pause auction' }).click();
   await expect(remote.getByRole('button', { name: 'Bid 1.5 Cr' })).toBeDisabled();
   await admin.getByRole('button', { name: 'Resume auction' }).click();
@@ -123,6 +125,7 @@ test('a private hybrid auction runs from setup through CSV export and admin reco
   await expect(admin.getByRole('button', { name: 'Mark unsold' })).toHaveCount(0);
   await admin.getByRole('button', { name: 'Mark sold' }).click();
   await admin.getByRole('button', { name: 'Confirm sold' }).click();
+  await expect(remote.locator('.captain-roster')).toContainText(first);
   await expect(current.getByText('Sold to Titans')).toBeVisible();
   await expect(admin.getByText('6.5 Cr', { exact: true })).toBeVisible();
   await admin.getByRole('button', { name: 'Next player' }).click();
@@ -151,7 +154,8 @@ test('a private hybrid auction runs from setup through CSV export and admin reco
   await remote.getByRole('button', { name: 'Download CSV' }).click();
   const csv = await readFile(await (await download).path(), 'utf8');
   expect(csv).toContain('Team,Falcons,Jordan');
-  expect(csv).toContain(`Player,Titans,Casey,${first},Sold,1.5,1`);
+  const details: Record<string, [number, string]> = { Alex: [19, 'Keeper'], Sam: [20, 'Defence'], Robin: [21, 'Midfield'] };
+  expect(csv).toContain(`Player,Titans,Casey,${first},${details[first][0]},${details[first][1]},Sold,1.5,1`);
 
   await remote.goto(`${baseURL}/admin`);
   await remote.getByLabel('Email address').fill(email);
