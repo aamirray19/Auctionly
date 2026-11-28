@@ -60,6 +60,8 @@ export function SetupWizard({
   const [unit, setUnit] = useState<Config['unit']>(initial?.unit ?? 'Cr');
   const [base, setBase] = useState(initial ? moneyValue(initial.base) : '1');
   const [increment, setIncrement] = useState(initial ? moneyValue(initial.increment) : '0.5');
+  const [maxPlayers, setMaxPlayers] = useState(String(initial?.maxPlayers ?? 2));
+  const [timerSeconds, setTimerSeconds] = useState(String(initial?.timerSeconds ?? 60));
   const [names, setNames] = useState<string[]>(initial?.names ?? []);
   const [source, setSource] = useState<CsvSource | null>(null);
   const [fileName, setFileName] = useState('');
@@ -123,6 +125,8 @@ export function SetupWizard({
       unit,
       base: parseMoney(base)!,
       increment: parseMoney(increment)!,
+      maxPlayers: Number(maxPlayers),
+      timerSeconds: Number(timerSeconds),
       names: currentNames,
       teams: visibleTeams.map((team) => ({
         id: team.id,
@@ -159,6 +163,18 @@ export function SetupWizard({
       setError('Enter a valid budget for each team and positive bid amounts with up to four decimal places.');
       return;
     }
+    if (step === 1) {
+      const slots = Number(maxPlayers);
+      const seconds = Number(timerSeconds);
+      if (!Number.isInteger(slots) || slots < 1 || !Number.isInteger(seconds) || seconds < 10 || seconds > 3600) {
+        setError('Set a player limit and a timer from 10 seconds to 60 minutes.');
+        return;
+      }
+      if (visibleTeams.some((team) => parseMoney(allocation === 'equal' ? equalBudget : team.budget)! < slots * parseMoney(base)!)) {
+        setError('Each team needs enough budget to fill its player slots at the base price.');
+        return;
+      }
+    }
     if (step === 2) {
       if (!currentNames.length) {
         setError('Import a CSV and choose a column with at least one player name.');
@@ -166,6 +182,10 @@ export function SetupWizard({
       }
       if (currentNames.some((name) => name.length > 120)) {
         setError('Player names can be up to 120 characters. Update the CSV and try again.');
+        return;
+      }
+      if (currentNames.length > visibleTeams.length * Number(maxPlayers)) {
+        setError('Add enough team player slots for everyone in the CSV.');
         return;
       }
     }
@@ -342,6 +362,16 @@ export function SetupWizard({
                 />
               </label>
             </div>
+            <div className="field-grid">
+              <label>
+                Maximum players per team
+                <input type="number" min={1} max={10000} value={maxPlayers} onChange={(event) => setMaxPlayers(event.target.value)} required />
+              </label>
+              <label>
+                Bidding time per player (seconds)
+                <input type="number" min={10} max={3600} value={timerSeconds} onChange={(event) => setTimerSeconds(event.target.value)} required />
+              </label>
+            </div>
           </div>
         )}
         {step === 2 && (
@@ -445,6 +475,8 @@ export function SetupWizard({
                 <dt>Bid increment</dt>
                 <dd>{formatMoney(parseMoney(increment)!, unit)}</dd>
               </div>
+              <div><dt>Players per team</dt><dd>{maxPlayers}</dd></div>
+              <div><dt>Time per player</dt><dd>{timerSeconds} seconds</dd></div>
             </dl>
             <div className="table-scroll">
               <table>

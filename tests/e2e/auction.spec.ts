@@ -34,6 +34,7 @@ test('a private hybrid auction runs from setup through CSV export and admin reco
   await admin.getByRole('radio', { name: /Custom budgets/ }).check();
   await admin.getByLabel('Falcons budget (Cr)').fill('10');
   await admin.getByLabel('Titans budget (Cr)').fill('8');
+  await admin.getByLabel('Bidding time per player (seconds)').fill('300');
   await admin.getByRole('button', { name: 'Continue', exact: true }).click();
   await admin.locator('input[type=file]').setInputFiles({
     name: 'players.csv',
@@ -88,12 +89,27 @@ test('a private hybrid auction runs from setup through CSV export and admin reco
   await remote.getByLabel('Team code', { exact: true }).fill(titansCode.toLowerCase());
   await remote.getByRole('button', { name: 'Request team' }).click();
   await admin.getByRole('button', { name: 'Approve', exact: true }).click();
-  await expect(remote.getByRole('heading', { name: 'Captain for Titans' })).toBeVisible();
+  await expect(remote.getByRole('heading', { name: 'Captain waiting room' })).toBeVisible();
   await remote.reload();
-  await expect(remote.getByRole('heading', { name: 'Captain for Titans' })).toBeVisible();
+  await expect(remote.getByRole('heading', { name: 'Captain waiting room' })).toBeVisible();
+
+  const falconsContext = await browser.newContext();
+  const falcons = await falconsContext.newPage();
+  await falcons.goto(roomUrl);
+  await falcons.getByLabel('Room code').fill(code);
+  await falcons.getByRole('button', { name: 'Join room', exact: true }).click();
+  await falcons.getByLabel('Team', { exact: true }).selectOption({ label: 'Falcons · Jordan' });
+  await falcons.getByLabel('Team code', { exact: true }).fill(falconsCode);
+  await falcons.getByRole('button', { name: 'Request team' }).click();
+  await admin.getByRole('button', { name: 'Approve', exact: true }).click();
+  await expect(falcons.getByRole('heading', { name: 'Captain waiting room' })).toBeVisible();
+  await expect(falcons).toHaveURL(/\/waiting$/);
+  for (const name of ['Alex', 'Sam', 'Robin'])
+    await expect(falcons.getByText(name, { exact: true })).toHaveCount(0);
 
   await admin.getByRole('button', { name: 'Start now' }).click();
   const current = admin.getByRole('region', { name: 'Current player' });
+  await expect(current.getByRole('timer')).toContainText('remaining');
   const first = await current.getByRole('heading').innerText();
   if (process.env.AUCTIONLY_CAPTURE_VISUALS) await admin.screenshot({ path: '.auctionly/live.png' });
   await admin.getByLabel('Bidding team').selectOption({ label: 'Falcons' });
@@ -111,11 +127,20 @@ test('a private hybrid auction runs from setup through CSV export and admin reco
   await expect(admin.getByText('6.5 Cr', { exact: true })).toBeVisible();
   await admin.getByRole('button', { name: 'Next player' }).click();
 
-  for (const next of ['Next player', 'Finish round 1', 'Next player', 'Finish round 2']) {
-    await admin.getByRole('button', { name: 'Mark unsold' }).click();
-    await admin.getByRole('button', { name: 'Confirm unsold' }).click();
-    await admin.getByRole('button', { name: next, exact: true }).click();
-  }
+  await admin.getByRole('button', { name: 'Mark unsold' }).click();
+  await admin.getByRole('button', { name: 'Confirm unsold' }).click();
+  await admin.getByRole('button', { name: 'Next player' }).click();
+  await admin.getByLabel('Bidding team').selectOption({ label: 'Falcons' });
+  await admin.getByRole('button', { name: 'Record 1 Cr' }).click();
+  await admin.getByRole('button', { name: 'Mark sold' }).click();
+  await admin.getByRole('button', { name: 'Confirm sold' }).click();
+  await admin.getByRole('button', { name: 'Finish round 1' }).click();
+  await expect(admin.getByText('Round 2')).toBeVisible();
+  await admin.getByLabel('Bidding team').selectOption({ label: 'Titans' });
+  await admin.getByRole('button', { name: 'Record 1 Cr' }).click();
+  await admin.getByRole('button', { name: 'Mark sold' }).click();
+  await admin.getByRole('button', { name: 'Confirm sold' }).click();
+  await admin.getByRole('button', { name: 'Finish round 2' }).click();
   await expect(admin.getByRole('heading', { name: 'Review final results' })).toBeVisible();
   await expect(remote.getByRole('heading', { name: 'The admin is reviewing results' })).toBeVisible();
   await admin.getByRole('button', { name: 'Publish results' }).click();
@@ -124,7 +149,9 @@ test('a private hybrid auction runs from setup through CSV export and admin reco
   expect(await remote.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   const download = remote.waitForEvent('download');
   await remote.getByRole('button', { name: 'Download CSV' }).click();
-  expect(await readFile(await (await download).path(), 'utf8')).toContain(`${first},Sold,Titans,1.5,Cr`);
+  const csv = await readFile(await (await download).path(), 'utf8');
+  expect(csv).toContain('Team,Falcons,Jordan');
+  expect(csv).toContain(`Player,Titans,Casey,${first},Sold,1.5,1`);
 
   await remote.goto(`${baseURL}/admin`);
   await remote.getByLabel('Email address').fill(email);
@@ -134,6 +161,7 @@ test('a private hybrid auction runs from setup through CSV export and admin reco
   await authenticate(remote, email);
   await expect(remote.getByRole('link', { name: /Sunday League Auction/ })).toBeVisible();
   await remoteContext.close();
+  await falconsContext.close();
 });
 
 test('a public room resolves concurrent bids and retried sales through its API', async ({
@@ -175,6 +203,8 @@ test('a public room resolves concurrent bids and retried sales through its API',
         unit: 'Units',
         base: 10_000,
         increment: 5_000,
+        maxPlayers: 1,
+        timerSeconds: 300,
         names: ['Only Player'],
       },
     }),
@@ -210,6 +240,17 @@ test('a public room resolves concurrent bids and retried sales through its API',
     data: action({ type: 'decideRequest', actorId: request.actorId, decision: 'approve' }),
   });
   expect(approved.status()).toBe(200);
+  const teamCaptain = await browser.newPage();
+  await teamCaptain.goto(`${baseURL}/room/${id}`);
+  const teamRequested = await teamCaptain.request.post(endpoint, {
+    data: action({ type: 'requestTeam', teamId: team, captainCode: captainCodes[team] }),
+  });
+  expect(teamRequested.status()).toBe(200);
+  const teamRequest = (await teamRequested.json()).room.request;
+  const teamApproved = await admin.request.post(endpoint, {
+    data: action({ type: 'decideRequest', actorId: teamRequest.actorId, decision: 'approve' }),
+  });
+  expect(teamApproved.status()).toBe(200);
   const started = await admin.request.post(endpoint, { data: action({ type: 'start' }) });
   expect(started.status()).toBe(200);
   const {
@@ -234,4 +275,5 @@ test('a public room resolves concurrent bids and retried sales through its API',
   const { room } = await receipts[0].json();
   expect(room.teams.map((item: { remaining: number }) => item.remaining).sort()).toEqual([15_000, 25_000]);
   await remote.close();
+  await teamCaptain.close();
 });

@@ -24,13 +24,15 @@ const password = z
   .refine((value) => new TextEncoder().encode(value).length <= 72);
 const name = z.string().trim().min(1).max(120);
 const amount = z.int().min(0).max(MAX_MONEY);
-const lotKey = z.string().regex(/^[12]:[a-f0-9-]{36}$/);
+const lotKey = z.string().regex(/^[1-9]\d*:[a-f0-9-]{36}$/);
 const config = z.object({
   names: z.array(name).min(1),
   unit: z.enum(UNITS),
   allocation: z.enum(['equal', 'custom']),
   base: amount.min(1),
   increment: amount.min(1),
+  maxPlayers: z.int().min(1).max(10000),
+  timerSeconds: z.int().min(10).max(3600),
   teams: z
     .array(z.object({ id: uuid, name, captain: name, budget: amount }))
     .min(1)
@@ -83,5 +85,6 @@ export type RoomPayload = {
   code: string | null;
   captainCodes: Record<string, string> | null;
   live: boolean;
+  serverNow: string;
 };
 export type AccountPayload = { admin: boolean; rooms: RoomSummary[] };

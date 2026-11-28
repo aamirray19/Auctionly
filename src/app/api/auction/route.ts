@@ -51,6 +51,7 @@ function payloadFor({ room, revision }: Stored, actor: Actor): RoomPayload {
         ? Object.fromEntries(room.config.teams.map((team) => [team.id, captainCodeFor(room.id, team.id)]))
         : null,
     live: !localMode() && canEnter(room, actor) && room.status !== 'published',
+    serverNow: new Date().toISOString(),
   };
 }
 

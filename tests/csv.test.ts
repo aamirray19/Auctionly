@@ -18,14 +18,16 @@ test('imports only the selected CSV column and identifies skipped blanks and rep
 test('exports formula-like player and team names as literal text and retains exact prices', () => {
   const csv = resultsCsv(
     [
-      { player: { id: '1', name: ' =1+1' }, outcome: { status: 'sold', teamId: 'team', price: 12_345 } },
-      { player: { id: '2', name: 'Sam' }, outcome: { status: 'unsold' } },
+      { player: { id: '1', name: ' =1+1' }, outcome: { status: 'sold', teamId: 'team', price: 12_345 }, round: 1 },
+      { player: { id: '2', name: 'Sam' }, outcome: { status: 'unsold' }, round: 3 },
     ],
-    [{ id: 'team', name: '@Falcons', captain: 'Jordan', budget: 25_000 }],
+    [{ id: 'team', name: '@Falcons', captain: 'Jordan', budget: 25_000, remaining: 12_655 }],
     'Cr',
+    2,
   );
-  assert.match(csv, /"' =1\+1",Sold,"'@Falcons",1\.2345,Cr/);
-  assert.match(csv, /Sam,Unsold,,,Cr/);
+  assert.match(csv, /Team,"'@Falcons",Jordan,,,.*,2,Cr/);
+  assert.match(csv, /Player,"'@Falcons",Jordan,"' =1\+1",Sold,1\.2345,1/);
+  assert.match(csv, /Player,,,Sam,Unsold,,3/);
   assert.equal(parseMoney('0.0001'), 1);
   assert.equal(parseMoney('0.00001'), null);
   assert.equal(formatMoney(12_345, 'Cr'), '1.2345 Cr');

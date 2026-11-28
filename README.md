@@ -15,6 +15,8 @@ Open `http://127.0.0.1:3000`. With no Supabase URL set, development uses SQLite 
 
 After confirming setup, open **Captain access → Captain codes** in the lobby and share each team's code privately. A captain enters their team code to request access, then the admin approves the request. Private rooms also require the separate room code to enter.
 
+The admin sets a maximum roster size and a bidding timer during setup. Every team must have an approved captain before Start becomes available. Approved captains wait on a separate page until bidding begins. A team's bids must preserve enough of its budget to fill its remaining roster slots at the base price. The countdown closes bidding at zero, but the admin confirms the outcome; unsold players return in later rounds until sold. Published results download as one CSV with team summaries and player rows.
+
 ## Deploy to Vercel or Netlify
 
 Follow [deploy.md](deploy.md) for the full setup, environment variables, and hosted auction checks.

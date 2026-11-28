@@ -1401,6 +1401,23 @@ meter::-moz-meter-bar {
   }
 }
 
+.auction-timer {
+  width: fit-content;
+  margin: 14px 0 0;
+  padding: 5px 12px;
+  border: 1px solid var(--control-border);
+  border-radius: 999px;
+  color: var(--ink);
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+}
+.captain-waiting {
+  max-width: 720px;
+  display: grid;
+  gap: 12px;
+}
+.captain-waiting p { margin: 0; }
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

@@ -15,6 +15,7 @@ import {
   Users,
 } from 'lucide-react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import type { RoomView } from '@/lib/auction';
 import type { PublicAction, RoomPayload } from '@/lib/contracts';
@@ -26,11 +27,13 @@ import { Button, Dialog, Header, Loading, Notice, Select, StatusPill } from './s
 
 export type SendAction = (action: PublicAction, onError?: (message: string) => void) => Promise<boolean>;
 
-export function AuctionRoom({ id }: { id: string }) {
+export function AuctionRoom({ id, waiting = false }: { id: string; waiting?: boolean }) {
+  const router = useRouter();
   const [payload, setPayload] = useState<RoomPayload | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [reconnecting, setReconnecting] = useState(false);
+  const [clockOffset, setClockOffset] = useState(0);
   const [editing, setEditing] = useState(false);
   const [sharing, setSharing] = useState(false);
   const [code, setCode] = useState('');
@@ -42,6 +45,7 @@ export function AuctionRoom({ id }: { id: string }) {
   const update = useCallback((incoming: RoomPayload) => {
     if (latest.current && incoming.revision < latest.current.revision) return;
     latest.current = incoming;
+    setClockOffset(Date.parse(incoming.serverNow) - Date.now());
     setPayload(incoming);
   }, []);
 
@@ -76,6 +80,13 @@ export function AuctionRoom({ id }: { id: string }) {
   const access = payload?.room.access;
   const status = payload?.room.status;
   const live = payload?.live;
+  useEffect(() => {
+    const room = payload?.room;
+    if (!room || room.access !== 'ok') return;
+    if (waiting && (room.status !== 'lobby' || !room.myTeamId)) router.replace(`/room/${id}`);
+    if (!waiting && room.status === 'lobby' && room.myTeamId && !room.isAdmin)
+      router.replace(`/room/${id}/waiting`);
+  }, [payload, waiting, id, router]);
   useEffect(() => {
     if (!access || access === 'code' || status === 'published') return;
     const controller = new AbortController();
@@ -166,6 +177,26 @@ export function AuctionRoom({ id }: { id: string }) {
   }
 
   const room = payload?.room;
+  if (waiting && room?.access === 'ok' && room.status === 'lobby' && room.myTeamId) {
+    const team = room.teams.find((item) => item.id === room.myTeamId);
+    return (
+      <>
+        <Header><Link className="button button-plain" href="/">Home</Link></Header>
+        <main className="shell app-main" id="main">
+          <div className="page-heading"><div><StatusPill status={room.status} /><h1>{room.title}</h1></div></div>
+          <section className="panel panel-pad captain-waiting">
+            <span className="feature-icon"><Users size={24} /></span>
+            <h2>Captain waiting room</h2>
+            <p>You are approved for <strong>{team?.name}</strong>. Bidding opens when the admin starts the auction.</p>
+            <p className="muted">{room.claimedTeams.length} of {room.teams.length} teams have an approved captain.</p>
+            <p className="muted">The first player will appear when bidding begins.</p>
+          </section>
+          <Notice tone="neutral" message={reconnecting ? 'Reconnecting. Waiting for the latest room state.' : undefined} />
+          <Notice message={error} />
+        </main>
+      </>
+    );
+  }
   return (
     <>
       <Header>
@@ -307,6 +338,7 @@ export function AuctionRoom({ id }: { id: string }) {
                 send={send}
                 busy={busy}
                 reconnecting={reconnecting}
+                clockOffset={clockOffset}
                 captainCodes={payload?.captainCodes ?? null}
               />
             )}
@@ -405,7 +437,7 @@ function Lobby({
             <>
               <Notice tone="success" message={saved} />
               <div className="actions">
-                <Button busy={busy} onClick={() => void send({ type: 'start' })}>
+                <Button busy={busy} disabled={room.maxPlayers === null || room.timerSeconds === null || room.claimedTeams.length !== room.teams.length} onClick={() => void send({ type: 'start' })}>
                   <Radio size={18} /> Start now
                 </Button>
                 <Button
@@ -430,6 +462,10 @@ function Lobby({
                   Start manually later
                 </Button>
               </div>
+              {room.claimedTeams.length !== room.teams.length && (
+                <p className="form-hint">Approve a captain for every team before starting ({room.claimedTeams.length} of {room.teams.length} ready).</p>
+              )}
+              {(room.maxPlayers === null || room.timerSeconds === null) && <p className="form-hint">Edit and confirm setup to add the player limit and timer.</p>}
               {scheduling && (
                 <form className="schedule-form stack" onSubmit={schedule}>
                   <div className="field-grid">

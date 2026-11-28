@@ -12,6 +12,8 @@ export type Config = {
   unit: Unit;
   base: number;
   increment: number;
+  maxPlayers: number;
+  timerSeconds: number;
   names: string[];
 };
 export type Player = { id: string; name: string };
@@ -24,7 +26,7 @@ export type Request = {
   status: 'pending' | 'approved' | 'declined' | 'revoked';
   at: string;
 };
-type Lot = { bids: Bid[]; outcome: Outcome | null };
+type Lot = { bids: Bid[]; outcome: Outcome | null; deadline?: string };
 
 export type Room = {
   id: string;
@@ -37,7 +39,8 @@ export type Room = {
   config: Config | null;
   schedule: Schedule | null;
   players: Player[];
-  round: 1 | 2;
+  round: number;
+  pausedAt: string | null;
   order: string[];
   position: number;
   lots: Record<string, Lot>;
@@ -58,7 +61,7 @@ export type RoomAction =
   | { type: 'sold'; lotKey: string; bidNumber: number }
   | { type: 'unsold' | 'advance'; lotKey: string };
 
-export type Result = { player: Player; outcome: Outcome };
+export type Result = { player: Player; outcome: Outcome; round: number };
 export type RoomView = {
   access: 'ok' | 'code' | 'unavailable';
   id: string;
@@ -72,17 +75,21 @@ export type RoomView = {
   increment: number | null;
   schedule: Schedule | null;
   playerCount: number;
-  teams: Array<Team & { remaining: number }>;
+  teams: Array<Team & { remaining: number; bought: number; maxBid: number }>;
+  maxPlayers: number | null;
+  timerSeconds: number | null;
   current: {
     key: string;
     player: Player;
-    round: 1 | 2;
+    round: number;
     number: number;
     total: number;
     nextBid: number;
     highest: Bid | null;
     bids: Bid[];
     outcome: Outcome | null;
+    deadline: string | null;
+    pausedAt: string | null;
   } | null;
   myTeamId: string | null;
   request: Request | null;
@@ -139,6 +146,7 @@ export function makeRoom(
     schedule: null,
     players: [],
     round: 1,
+    pausedAt: null,
     order: [],
     position: 0,
     lots: {},
@@ -189,6 +197,10 @@ function validateConfig(config: Config): Config {
     422,
   );
   requireCondition(names.length > 0, 'Import at least one player name.', 422);
+  requireCondition(Number.isSafeInteger(config.maxPlayers) && config.maxPlayers > 0, 'Set a valid player limit for each team.', 422);
+  requireCondition(Number.isSafeInteger(config.timerSeconds) && config.timerSeconds >= 10 && config.timerSeconds <= 3600, 'Set a timer from 10 seconds to 60 minutes.', 422);
+  requireCondition(teams.length * config.maxPlayers >= names.length, 'Add enough team slots for every player.', 422);
+  requireCondition(teams.every((team) => team.budget >= config.maxPlayers * config.base), 'Each team needs enough budget to fill its slots at the base price.', 422);
   return { ...config, teams, names };
 }
 
@@ -230,29 +242,31 @@ function activeLot(room: Room, key: string): Lot {
   return room.lots[key];
 }
 
-function openLot(room: Room) {
-  room.lots[activeKey(room)] = { bids: [], outcome: null };
+function openLot(room: Room, now: Date) {
+  room.lots[activeKey(room)] = {
+    bids: [], outcome: null,
+    ...(room.config!.timerSeconds === undefined ? {} : {
+      deadline: new Date(now.getTime() + room.config!.timerSeconds * 1000).toISOString(),
+    }),
+  };
 }
 
-function advance(room: Room, key: string) {
+function advance(room: Room, key: string, now: Date) {
   const lot = activeLot(room, key);
   requireCondition(lot.outcome, 'Confirm the current player before continuing.');
   if (room.position + 1 < room.order.length) {
     room.position++;
-  } else if (room.round === 1) {
-    const unsold = room.order.filter((id) => room.lots[`1:${id}`].outcome?.status === 'unsold');
-    if (!unsold.length) {
+  } else {
+    const unsold = room.order.filter((id) => room.lots[`${room.round}:${id}`].outcome?.status === 'unsold');
+    if (!unsold.length || (room.config!.maxPlayers === undefined && room.round >= 2)) {
       room.status = 'review';
       return;
     }
-    room.round = 2;
+    room.round++;
     room.position = 0;
     room.order = unsold;
-  } else {
-    room.status = 'review';
-    return;
   }
-  openLot(room);
+  openLot(room, now);
 }
 
 function applyBid(
@@ -270,11 +284,18 @@ function applyBid(
   );
   const lot = activeLot(room, action.lotKey);
   requireCondition(!lot.outcome, 'This is no longer an open player.');
+  if (lot.deadline) requireCondition(now.getTime() < Date.parse(lot.deadline), 'Bidding time is up. Wait for the admin to confirm the outcome.');
   const last = lot.bids.at(-1);
   const next = last ? last.amount + room.config!.increment : room.config!.base;
   requireCondition(action.amount === next, 'The bid price changed. Review the new amount and try again.');
   requireCondition(Object.hasOwn(room.remaining, action.teamId), 'Choose a team.', 422);
   requireCondition(room.remaining[action.teamId] >= next, 'This team has insufficient budget.');
+  if (room.config!.maxPlayers !== undefined) {
+    const bought = Object.values(room.lots).filter((item) => item.outcome?.status === 'sold' && item.outcome.teamId === action.teamId).length;
+    const slots = room.config!.maxPlayers - bought;
+    requireCondition(slots > 0, 'This team has reached its player limit.');
+    requireCondition(room.remaining[action.teamId] - next >= (slots - 1) * room.config!.base, 'This bid would leave too little for the remaining player slots.');
+  }
   lot.bids.push({
     number: lot.bids.length + 1,
     teamId: action.teamId,
@@ -367,7 +388,7 @@ export function applyAction(current: Room, actor: Actor, action: RoomAction, now
       break;
     case 'requestTeam': {
       requireCondition(
-        !admin && ['lobby', 'live', 'paused'].includes(room.status),
+        !admin && room.status === 'lobby',
         'Team requests are unavailable right now.',
         403,
       );
@@ -402,16 +423,24 @@ export function applyAction(current: Room, actor: Actor, action: RoomAction, now
         room.status === 'lobby' && room.config && room.players.length,
         'Confirm the auction setup before starting.',
       );
+      requireCondition(Number.isInteger(room.config!.maxPlayers) && Number.isInteger(room.config!.timerSeconds), 'Edit and confirm setup to add a player limit and bidding timer.');
+      requireCondition(room.config!.teams.every((team) => Object.values(room.requests).some((request) => request.teamId === team.id && request.status === 'approved')), 'Every team needs an approved captain before the auction can start.');
       room.status = 'live';
       room.order = room.players.map((player) => player.id);
-      openLot(room);
+      openLot(room, now);
       break;
     case 'pause':
       requireCondition(room.status === 'live', 'Only a live auction can be paused.');
       room.status = 'paused';
+      room.pausedAt = now.toISOString();
       break;
     case 'resume':
       requireCondition(room.status === 'paused', 'Only a paused auction can be resumed.');
+      if (room.pausedAt && room.lots[activeKey(room)].deadline) {
+        const lot = room.lots[activeKey(room)];
+        lot.deadline = new Date(Date.parse(lot.deadline!) + now.getTime() - Date.parse(room.pausedAt)).toISOString();
+      }
+      room.pausedAt = null;
       room.status = 'live';
       break;
     case 'bid':
@@ -424,7 +453,7 @@ export function applyAction(current: Room, actor: Actor, action: RoomAction, now
       confirmOutcome(room, { type: 'unsold', lotKey: action.lotKey });
       break;
     case 'advance':
-      advance(room, action.lotKey);
+      advance(room, action.lotKey, now);
       break;
     case 'publish':
       requireCondition(room.status === 'review', 'Finish both auction rounds before publishing.');
@@ -458,8 +487,11 @@ export function roomView(room: Room, actor: Actor): RoomView {
   const resultEntries =
     enter && (room.status === 'published' || (admin && room.status === 'review'))
       ? room.players.flatMap((item) => {
-          const outcome = room.lots[`2:${item.id}`]?.outcome ?? room.lots[`1:${item.id}`]?.outcome;
-          return outcome ? [{ player: item, outcome }] : [];
+          for (let round = room.round; round >= 1; round--) {
+            const outcome = room.lots[`${round}:${item.id}`]?.outcome;
+            if (outcome) return [{ player: item, outcome, round }];
+          }
+          return [];
         })
       : null;
   return {
@@ -476,7 +508,14 @@ export function roomView(room: Room, actor: Actor): RoomView {
     schedule: enter ? room.schedule : null,
     playerCount: enter ? room.players.length : 0,
     teams:
-      config?.teams.map((team) => ({ ...team, remaining: room.remaining[team.id] ?? team.budget })) ?? [],
+      config?.teams.map((team) => {
+        const remaining = room.remaining[team.id] ?? team.budget;
+        const bought = Object.values(room.lots).filter((item) => item.outcome?.status === 'sold' && item.outcome.teamId === team.id).length;
+        const slots = config.maxPlayers === undefined ? null : config.maxPlayers - bought;
+        return { ...team, remaining, bought, maxBid: slots === null ? remaining : slots > 0 ? remaining - (slots - 1) * config.base : 0 };
+      }) ?? [],
+    maxPlayers: config?.maxPlayers ?? null,
+    timerSeconds: config?.timerSeconds ?? null,
     current:
       config && lot && player
         ? {
@@ -489,6 +528,8 @@ export function roomView(room: Room, actor: Actor): RoomView {
             highest,
             bids: lot.bids.slice(-20).reverse(),
             outcome: lot.outcome,
+            deadline: lot.deadline ?? null,
+            pausedAt: room.pausedAt ?? null,
           }
         : null,
     myTeamId: request?.status === 'approved' ? request.teamId : null,

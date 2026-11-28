@@ -6,7 +6,7 @@
 
 Auctionly is a web app for running live player auctions. An organizer creates a room, sets up teams and virtual budgets, imports player names, and runs the auction. Teams can bid in person, online, or both in the same room. Everyone with access sees the same auction state, and the organizer confirms each sale and publishes the final results.
 
-V1 succeeds when an organizer can run an auction from setup to published rosters, including a second round for unsold players, without keeping a separate record of bids or team budgets.
+V1 succeeds when an organizer can run an auction from setup to published rosters, repeating unsold players until they sell, without keeping a separate record of bids or team budgets.
 
 ## 2. Users and permissions
 
@@ -16,7 +16,7 @@ V1 succeeds when an organizer can run an auction from setup to published rosters
 | Approved captain | Bid for their assigned team from their device and view the shared auction state. |
 | Spectator | View the lobby, live auction, and published results after joining. |
 
-The room creator is the admin. The admin enters each captain's name during setup. A remote captain joins as a viewer and enters the private code for the selected team to submit a team request. The admin then approves the request to grant bidding access. A viewer with a pending or declined request can still watch. Captain access requires no account and survives refresh or reconnection in the same browser. Captain session recovery is scoped to that browser in V1.
+The room creator is the admin. The admin enters each captain's name during setup. A remote captain joins as a viewer and enters the private code for the selected team to submit a team request. The admin then approves the request to grant bidding access. Every team must have an approved captain before bidding starts; team requests close after the start. Approved captains use a separate waiting page before the auction starts, without a player-name preview. A viewer with a pending or declined request can still watch. Captain access requires no account and survives refresh or reconnection in the same browser. Captain session recovery is scoped to that browser in V1.
 
 ## 3. Rooms and setup
 
@@ -43,8 +43,10 @@ The room creator is the admin. The admin enters each captain's name during setup
 | Unit | The admin selects one display unit for the entire room, with options such as Cr, Lakh, Million, and Units. Show it consistently on budgets, bids, sale prices, and results. |
 | Base price | The admin sets one opening bid amount for every player in the room. |
 | Bid increment | The admin sets one increment for every player in the room. Any bid after the opening bid raises the price by that amount. |
+| Player limit | The admin sets the maximum number of players each team can buy. |
+| Bidding timer | The admin sets a duration from 10 seconds to 60 minutes for each player. |
 
-Require a starting budget for every team and positive amounts for the base price and increment. Show any team whose budget is below the opening bid during review. Budget values are virtual and denominated directly in the chosen room unit. Display and calculate supported decimal amounts exactly.
+Require a starting budget for every team and positive amounts for the base price and increment. Each team's starting budget must cover its player limit at the base price, and total team slots must cover all imported players. A bid must leave enough to buy the team's remaining slots at the base price. Budget values are virtual and denominated directly in the chosen room unit. Display and calculate supported decimal amounts exactly.
 
 ### 3.4 Player CSV import
 
@@ -81,24 +83,23 @@ Display the current player, round and progress, auction status, base price or ne
 ### 4.3 Bid rules
 
 1. The first accepted bid equals the player's base price. Each subsequent accepted bid equals the highest accepted bid plus the configured increment.
-2. Accept bids only for the current open player while the auction is live and from an authorized admin or captain. Reject bids above the selected team's remaining budget.
+2. Accept bids only for the current open player while the auction is live, before its timer expires, and from an authorized admin or captain. Reject bids above the selected team's remaining budget or protected budget for remaining slots, and reject bids after a team reaches its player limit.
 3. Validate the player and amount against the latest saved state. If two devices submit the same next bid, accept one. Tell the other bidder that the price changed and show the new amount before they try again. Retries of an accepted action must preserve a single bid record.
 4. Bids update the provisional leader. The winning team's budget changes only when the admin confirms the sale. Recording the sale, adding the player to the roster, and deducting the price happen together exactly once.
 
 ### 4.4 Admin controls and rounds
 
-- The admin can pause and resume. A pause keeps the current player and accepted bids visible and blocks new bids until the auction resumes.
-- Every player stays open until the admin explicitly confirms **Sold** or **Unsold**. V1 uses manual closure for every player, with no countdown.
+- The admin can pause and resume. A pause freezes the current player's timer, keeps accepted bids visible, and blocks new bids until the auction resumes.
+- Each player's countdown starts when that player opens. At zero, bidding closes, while the admin still confirms **Sold** or **Unsold**. The admin can confirm a sale before the countdown ends.
 - **Sold** shows the leading team and price for confirmation. It requires an accepted bid. If a higher bid arrives before confirmation completes, refresh the details and ask the admin to confirm the updated sale.
 - **Unsold** is available only while the current player has zero accepted bids. Confirming it records the outcome and leaves budgets unchanged. If a bid is accepted before the confirmation completes, reject the confirmation and show the bid. A confirmed outcome closes the player to further bids.
-- The admin advances to the next player after confirming the current outcome. After all round-one players have outcomes, offer each first-round unsold player once in round two. Players sold in round one retain their rosters and prices. Teams carry their remaining budgets into round two, and each returning player opens at the base price.
-- If round one has no unsold players, proceed directly to final review. Players unsold in round two remain unsold in the final results.
+- The admin advances to the next player after confirming the current outcome. At the end of each round, every unsold player returns in the next round. Players already sold retain their rosters and prices. Teams carry their remaining budgets forward, and each returning player opens at the base price with a fresh timer. Continue until every player is sold, then proceed to final review.
 
 ## 5. Final results
 
-- After the last player is resolved, show the admin a final review with each team's roster, each player's purchase price, each team's starting and remaining budgets, and the final unsold list.
+- After every player is sold, show the admin a final review with each team's roster, each player's purchase price, and each team's starting and remaining budgets.
 - The admin explicitly confirms and publishes the results. Eligible room viewers can then reopen the room link to see the published results. Private room access rules still apply.
-- Provide a CSV download of the published results with one row per player, including the player name, final status, team and sale price for sold entries, and room unit. Escape exported text safely so spreadsheet apps treat player and team names as text.
+- Provide one CSV download of the published results with a summary row for every team and a row for every player. Include captains, starting and remaining budgets, player limits, final teams, sale prices, sale rounds, and the room unit. Escape exported text safely so spreadsheet apps treat player and team names as text.
 
 ## 6. Reliability, access, and usability
 
@@ -120,16 +121,16 @@ The framework, deployment plan, and development commands belong in the implement
 | Public link and private room code | The public link opens the lobby. A private room rejects a missing or incorrect code and grants access with the correct code. |
 | Captain code and approval | A viewer can request a team only with its code. Missing codes and codes belonging to a different team are rejected. The admin approves the request before the captain can bid for the assigned team. Revoked access loses bidding permission. |
 | Equal and custom budgets | Equal allocation gives every team the same starting amount. Custom allocation preserves each team's amount. Both display the selected room unit throughout the auction. |
-| Room-wide bid rules | Every player in both rounds opens at the same base price and uses the same increment. |
+| Room-wide bid rules | Every player in every round opens at the same base price and uses the same increment. |
 | CSV with extra fields, blanks, and duplicate names | The admin can select the name column, review the count and names, and identify blanks and duplicates. Only the chosen names create player entries. The saved shuffled order persists across refreshes. |
-| Confirm and start | The admin can review and edit setup, then start immediately, schedule a time, or leave the room ready for a manual start. The lobby shows the scheduled time and zone and waits for the admin to start bidding. |
+| Confirm and start | The admin can review and edit setup, then start immediately, schedule a time, or leave the room ready for a manual start. The lobby waits for an approved captain for every team and for the admin to start bidding. Approved captains see a separate waiting page without a player name. |
 | Simultaneous in-person and online bidding | An admin-recorded bid and a captain bid can be accepted in sequence in the same room. Competing bids for the same amount produce one accepted bid, and viewers converge on the same leader and price. |
-| Budget and pause checks | An over-budget bid and a bid while paused are rejected. After resuming, a valid bid can proceed from the saved state. |
+| Budget, roster, and timer checks | Bids that exceed a team's player limit, protected base-price budget, or remaining time are rejected. Pausing freezes the timer; resuming restores the remaining time. |
 | Sale confirmation | The admin confirms the current leader and price. The player joins the winning team's roster and the budget is debited once, even if the confirmation is retried. |
 | Unsold confirmation | The admin can mark a player unsold when the player has zero accepted bids. An accepted bid makes Unsold unavailable, including when the bid arrives during confirmation. |
-| Second round | Only players marked unsold in round one return. Teams keep their remaining funds. A player unsold in round two appears on the final unsold list. |
+| Repeat rounds | Every player marked unsold returns in the next round until sold. Teams keep their remaining funds and roster limits. |
 | Reconnection | A captain who refreshes or reconnects in the same browser retains approved access and sees the latest player, bids, and budgets. |
-| Final publication and export | The admin reviews and publishes the results. Eligible viewers see the same rosters, sale prices, balances, and unsold players, and the CSV matches the published player results. |
+| Final publication and export | The admin reviews and publishes after every player is sold. Eligible viewers see the same rosters, sale prices, and balances. The CSV includes every team and player. |
 
 ## 9. Admin accounts and sign-in
 

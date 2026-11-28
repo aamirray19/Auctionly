@@ -45,18 +45,18 @@ export function uniquePlayerNames(names: string[]): string[] {
   });
 }
 
-export function resultsCsv(entries: Result[], teams: Team[], unit: Unit): string {
-  const names = new Map(teams.map((team) => [team.id, team.name]));
+export function resultsCsv(entries: Result[], teams: Array<Team & { remaining: number }>, unit: Unit, maxPlayers: number): string {
+  const byId = new Map(teams.map((team) => [team.id, team]));
   return Papa.unparse(
     {
-      fields: ['Player', 'Status', 'Team', 'Sale price', 'Unit'],
-      data: entries.map(({ player, outcome }) => [
-        player.name,
-        outcome.status === 'sold' ? 'Sold' : 'Unsold',
-        outcome.status === 'sold' ? (names.get(outcome.teamId) ?? '') : '',
-        outcome.status === 'sold' ? moneyValue(outcome.price) : '',
-        unit,
-      ]),
+      fields: ['Record', 'Team', 'Captain', 'Player', 'Status', 'Sale price', 'Round', 'Starting budget', 'Remaining budget', 'Player limit', 'Unit'],
+      data: [
+        ...teams.map((team) => ['Team', team.name, team.captain, '', '', '', '', moneyValue(team.budget), moneyValue(team.remaining), maxPlayers, unit]),
+        ...entries.map(({ player, outcome, round }) => {
+          const team = outcome.status === 'sold' ? byId.get(outcome.teamId) : undefined;
+          return ['Player', team?.name ?? '', team?.captain ?? '', player.name, outcome.status === 'sold' ? 'Sold' : 'Unsold', outcome.status === 'sold' ? moneyValue(outcome.price) : '', round, '', '', '', unit];
+        }),
+      ],
     },
     { escapeFormulae: /^[\s\uFEFF]*[=+\-@]|^[\t\r\n]/ },
   );

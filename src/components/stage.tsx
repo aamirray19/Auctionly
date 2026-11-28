@@ -13,7 +13,7 @@ import {
   UserRound,
   Users,
 } from 'lucide-react';
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import type { Bid, RoomView } from '@/lib/auction';
 import type { RoomPayload } from '@/lib/contracts';
 import { resultsCsv } from '@/lib/csv';
@@ -54,6 +54,7 @@ export function TeamBudgets({ room }: { room: RoomView }) {
             />
             <div className="budget-meta">
               <span>Starting {formatMoney(team.budget, room.unit)}</span>
+              {room.maxPlayers !== null && <span>{team.bought} of {room.maxPlayers} players</span>}
               {room.myTeamId === team.id && <span className="team-caption">Your team</span>}
             </div>
           </div>
@@ -316,10 +317,16 @@ export function LiveAuction({
   send,
   busy,
   reconnecting,
+  clockOffset,
   captainCodes,
-}: CaptainAccessProps & { reconnecting: boolean }) {
+}: CaptainAccessProps & { reconnecting: boolean; clockOffset: number }) {
   const [teamId, setTeamId] = useState('');
   const [confirm, setConfirm] = useState<{ lotKey: string; player: string; bid: Bid | null } | null>(null);
+  const [clock, setClock] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setClock(Date.now()), 250);
+    return () => clearInterval(timer);
+  }, []);
   const lot = room.current;
   if (!lot) return null;
   const { highest, outcome, nextBid } = lot;
@@ -328,6 +335,8 @@ export function LiveAuction({
   const chosen = room.teams.find((team) => team.id === teamId);
   const paused = room.status === 'paused';
   const blocked = paused || reconnecting;
+  const secondsLeft = lot.deadline ? Math.max(0, Math.ceil((Date.parse(lot.deadline) - (lot.pausedAt ? Date.parse(lot.pausedAt) : clock + clockOffset)) / 1000)) : null;
+  const timeUp = secondsLeft === 0;
 
   async function settle() {
     if (!confirm) return;
@@ -349,6 +358,9 @@ export function LiveAuction({
                 Player {lot.number} of {lot.total}
               </span>
             </div>
+            <p className="auction-timer" role="timer" aria-label="Bidding time remaining">
+              {outcome ? 'Bidding closed' : paused ? 'Paused' : timeUp ? 'Time is up' : secondsLeft === null ? 'Bidding open' : `${Math.floor(secondsLeft / 60)}:${String(secondsLeft % 60).padStart(2, '0')} remaining`}
+            </p>
             <div className="lot-player">
               <div className="lot-avatar">
                 <UserRound size={31} strokeWidth={1.6} />
@@ -395,7 +407,7 @@ export function LiveAuction({
                 className="inline-form"
                 onSubmit={(event) => {
                   event.preventDefault();
-                  if (chosen && !blocked)
+                  if (chosen && !blocked && !timeUp)
                     void send({ type: 'bid', lotKey: lot.key, teamId, amount: nextBid });
                 }}
               >
@@ -409,14 +421,14 @@ export function LiveAuction({
                   >
                     <option value="">Choose a team</option>
                     {room.teams.map((team) => (
-                      <option value={team.id} key={team.id} disabled={team.remaining < nextBid}>
+                      <option value={team.id} key={team.id} disabled={team.maxBid < nextBid}>
                         {team.name}
-                        {team.remaining < nextBid ? ' · insufficient budget' : ''}
+                        {team.maxBid < nextBid ? ' · limit reached' : ''}
                       </option>
                     ))}
                   </Select>
                 </label>
-                <Button type="submit" busy={busy} disabled={blocked || !chosen || chosen.remaining < nextBid}>
+                <Button type="submit" busy={busy} disabled={blocked || timeUp || !chosen || chosen.maxBid < nextBid}>
                   Record {formatMoney(nextBid, room.unit)}
                 </Button>
               </form>
@@ -434,7 +446,7 @@ export function LiveAuction({
                 </div>
               </div>
               <Button
-                disabled={blocked || myTeam.remaining < nextBid}
+                disabled={blocked || timeUp || myTeam.maxBid < nextBid}
                 busy={busy}
                 onClick={() =>
                   void send({ type: 'bid', lotKey: lot.key, teamId: myTeam.id, amount: nextBid })
@@ -442,8 +454,8 @@ export function LiveAuction({
               >
                 Bid {formatMoney(nextBid, room.unit)}
               </Button>
-              {myTeam.remaining < nextBid && (
-                <p className="form-hint">Your remaining budget is below the next bid.</p>
+              {myTeam.maxBid < nextBid && (
+                <p className="form-hint">Your player limit or reserved budget prevents this bid.</p>
               )}
             </section>
           )}
@@ -566,7 +578,7 @@ export function Results({ room, send, busy }: StageProps) {
 
   function download() {
     if (!results || !room.unit) return;
-    const file = new Blob(['\uFEFF', resultsCsv(results.entries, room.teams, room.unit)], {
+    const file = new Blob(['\uFEFF', resultsCsv(results.entries, room.teams, room.unit, room.maxPlayers ?? 0)], {
       type: 'text/csv;charset=utf-8',
     });
     const url = URL.createObjectURL(file);

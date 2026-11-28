@@ -99,9 +99,9 @@ Run a small test auction on that URL before inviting participants.
 1. Open **My rooms** and choose **Create an admin account**. Enter an email and password and check that the room list opens immediately.
 2. Create a **private** room with two teams. Import [sample-players.csv](sample-players.csv), choose the `Name` column, and confirm setup. For a faster test, use a copy with two rows of names.
 3. Copy the room link and room code from **Share room**. Open the link in a private window or on a phone. Enter the room code and confirm that the viewer reaches the lobby.
-4. As admin, open **Captain access → Captain codes**. Enter a team code in the second browser, request that team, and approve the request in the admin browser.
-5. Click **Start now**. Record an in-person bid in the admin browser and place the next bid as the approved captain. Check that the price and leading team update on both screens without a reload. Mark the player sold and verify the winning budget drops by the sale price once.
-6. Mark another player unsold, advance through the second round, and publish the results. Open the room in the second browser and download the results CSV.
+4. As admin, open **Captain access → Captain codes**. Enter a team code in the second browser, request that team, and approve the request in the admin browser. Repeat for every team using separate browser profiles; each approved captain should reach the waiting page.
+5. Click **Start now**. Record an in-person bid in the admin browser and place the next bid as an approved captain. Check that the countdown, price, and leading team update on both screens without a reload. Mark the player sold and verify the winning budget drops by the sale price once.
+6. Mark another player unsold, then sell that player in a later round. Publish the results after all players are sold, and download the overall CSV in the second browser.
 7. Sign out of the admin browser, sign in again with the same email and password, and verify the room appears under **My rooms**.
 
 ## 7. Troubleshoot and roll back
